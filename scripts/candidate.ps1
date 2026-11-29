@@ -11,10 +11,14 @@ $CefPatchBlobs = [ordered]@{
 # Fetches a file from a GitHub repository at a revision, retrying rate limits
 # and server errors. With GH_TOKEN it uses the REST contents API, which is
 # limited per token; raw.githubusercontent.com is limited per IP address and
-# throttles shared CI runners even when authenticated.
+# throttles shared CI runners even when authenticated. The contents API can
+# also refuse every request for a huge repository such as chromium/chromium for
+# a while (429 "haproxy queue timeout") while raw.githubusercontent.com still
+# serves it, so after repeated failures that repository is fetched raw.
+$CefRawRepositories = @{}
 function Invoke-UpstreamRequest([string]$Repository, [string]$Revision, [string]$Path, [string]$OutFile) {
     $request = @{ TimeoutSec = 60 }
-    if ($env:GH_TOKEN) {
+    if ($env:GH_TOKEN -and -not $CefRawRepositories.ContainsKey($Repository)) {
         $escaped = ($Path -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
         $request.Uri = "https://api.github.com/repos/$Repository/contents/${escaped}?ref=$Revision"
         $request.Headers = @{
@@ -30,7 +34,16 @@ function Invoke-UpstreamRequest([string]$Repository, [string]$Revision, [string]
         try { return Invoke-WebRequest @request }
         catch {
             $status = [int]$_.Exception.Response.StatusCode
-            if ($attempt -ge 4 -or ($status -ne 429 -and $status -lt 500)) { throw }
+            if ($status -ne 429 -and $status -lt 500) { throw }
+            if ($attempt -ge 4) {
+                if (-not $request.Headers) { throw }
+                Write-Warning "GitHub contents API keeps failing ($status) for $Repository; fetching raw files instead"
+                $CefRawRepositories[$Repository] = $true
+                $request.Remove('Headers')
+                $request.Uri = "https://raw.githubusercontent.com/$Repository/$Revision/$Path"
+                $attempt = 0
+                continue
+            }
             Start-Sleep -Seconds (20 * $attempt)
         }
     }
