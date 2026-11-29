@@ -22,9 +22,9 @@ inputs:
     default: ""
   incremental:
     description: >-
-      Linux and macOS: instead of syncing from scratch, update the finished tree an
-      earlier build saved as its seed in place, and save this build's finished
-      tree as the next build's seed
+      Instead of syncing from scratch, update the finished tree an earlier build
+      saved as its seed in place, and save this build's finished tree as the
+      next build's seed
     required: false
     default: "true"
 outputs:
@@ -51,9 +51,9 @@ runs:
         deadline=$(( start + BUDGET * 60 ))
         echo "CEF_DEADLINE=$deadline" >> "$GITHUB_ENV"
         # Latest time a finished build may start saving its seed. A seed save
-        # takes up to about 35 minutes on Linux, inside the 80 the six-hour job
-        # leaves after the deadline. On macOS packing alone takes about 22, so it
-        # must start by 2h40m to end before file I/O starts failing.
+        # takes up to about 35 minutes on Linux and Windows, inside the 80 the
+        # six-hour job leaves after the deadline. On macOS packing alone takes
+        # about 22, so it must start by 2h40m to end before file I/O starts failing.
         seed_by=$(( deadline + 40 * 60 ))
         if [ "$RUNNER_OS" = macOS ] && [ "$seed_by" -gt $(( start + 160 * 60 )) ]; then
           seed_by=$(( start + 160 * 60 ))
@@ -177,7 +177,7 @@ runs:
           echo "Resuming $name from run $RESUME_RUN"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "run=$RESUME_RUN" >> "$GITHUB_OUTPUT"
-        elif [ "$INCREMENTAL" = true ] && [[ "$TARGET" != windows-* ]] && seed=$(
+        elif [ "$INCREMENTAL" = true ] && seed=$(
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=seed-$TARGET&per_page=50" \
             --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty'
         ) && [ -n "$seed" ]; then
@@ -281,13 +281,12 @@ runs:
         retention-days: 14
         compression-level: 0
 
-    # The next Linux or macOS build updates this finished tree in place and
-    # rebuilds only what changed (a fifth to a third of the build for a Chromium
-    # patch release). A seed that fails to save costs that build a fresh sync,
-    # not this one.
+    # The next build updates this finished tree in place and rebuilds only what
+    # changed (a fifth to a third of the build for a Chromium patch release). A
+    # seed that fails to save costs that build a fresh sync, not this one.
     - name: Save finished tree as the next build's seed
       id: seed
-      if: steps.build.outputs.complete == 'true' && inputs.incremental == 'true' && !startsWith(inputs.target, 'windows-')
+      if: steps.build.outputs.complete == 'true' && inputs.incremental == 'true'
       continue-on-error: true
       shell: bash
       run: |
