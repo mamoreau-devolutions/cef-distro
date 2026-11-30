@@ -131,18 +131,7 @@ runs:
         git config --global core.autocrlf false
         git config --global core.filemode false
         git config --global core.longpaths true
-        $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.28000.0\um\dcomp.h"
-        if (-not (Test-Path $sdk)) {
-          # Chromium 156 requires Windows SDK 10.0.28000 (build/vs_toolchain.py).
-          $setup = Join-Path $env:RUNNER_TEMP 'winsdksetup.exe'
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2370315' -OutFile $setup
-          $process = Start-Process $setup -Wait -PassThru -ArgumentList @(
-            '/features', 'OptionId.DesktopCPPx64', 'OptionId.DesktopCPPx86',
-            'OptionId.DesktopCPParm64', 'OptionId.WindowsDesktopDebuggers',
-            'OptionId.SigningTools', '/quiet', '/norestart', '/ceip', 'off')
-          if ($process.ExitCode -ne 0) { throw "winsdksetup failed: $($process.ExitCode)" }
-          if (-not (Test-Path $sdk)) { throw "Windows SDK 10.0.28000 headers missing after install" }
-        }
+        ./scripts/windows-sdk.ps1
         Get-PSDrive C, D | Format-Table -AutoSize
 
     - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6

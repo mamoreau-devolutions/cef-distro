@@ -74,6 +74,7 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.filemode false
           git config --global core.longpaths true
+          ./scripts/windows-sdk.ps1
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
