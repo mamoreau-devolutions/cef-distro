@@ -162,5 +162,10 @@ function Get-VerifiedCandidate([string]$Directory, [string]$Target) {
     $archive = Join-Path $Directory $manifest.archive
     $checksum = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
     if ($checksum -cne $manifest.sha256) { throw "${archive}: checksum does not match manifest" }
-    return [pscustomobject]@{ Manifest = $manifest; Archive = $archive; ManifestPath = $manifestPath }
+    if (-not $manifest.sbom) { throw "${Directory}: candidate has no SBOM; rebuild it" }
+    $sbom = Join-Path $Directory $manifest.sbom
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $sbom).Hash.ToLowerInvariant() -cne $manifest.sbom_sha256) {
+        throw "${sbom}: checksum does not match manifest"
+    }
+    return [pscustomobject]@{ Manifest = $manifest; Archive = $archive; ManifestPath = $manifestPath; Sbom = $sbom }
 }

@@ -134,6 +134,9 @@ jobs:
           tar -C "$work/src" -cjf "$work/verified/$name.tar.bz2" "$name"
           jq -n --arg archive "$name.tar.bz2" '{platform: "linux", architecture: "x64", archive: $archive}' \
             > "$work/verified/manifest-linux-x64.json"
+          jq -n '{spdxVersion: "SPDX-2.3", documentDescribes: ["SPDXRef-Package-a"],
+            packages: [{SPDXID: "SPDXRef-Package-a"}, {SPDXID: "SPDXRef-Package-b"}]}' \
+            > "$work/verified/sbom-linux-x64.spdx.json"
           bash scripts/package.sh "$work/verified" '["linux-x64"]' cef-rs "$work/release" 1700000000
           package="cef-$(jq -r '.cef_version | split("+")[0]' pins.json)-linux-x64"
           (cd "$work/release" && sha256sum --check SHA256SUMS)
@@ -143,6 +146,13 @@ jobs:
           done
           jq -e --arg name "$package.tar.gz" '.package.name == $name and (.package.sha256 | length) == 64' \
             "$work/release/manifest-linux-x64.json"
+          # The published SBOM names the package and its checksum.
+          sha256=$(sha256sum "$work/release/$package.tar.gz" | cut -d' ' -f1)
+          jq -e --arg file "$package.tar.gz" --arg sha256 "$sha256" '.packages[0].packageFileName == $file and
+            .packages[0].checksums == [{algorithm: "SHA256", checksumValue: $sha256}] and (.packages[1] | has("checksums") | not)' \
+            "$work/release/$package.spdx.json"
+          jq -e --arg sbom "$package.spdx.json" '.package.sbom == $sbom' "$work/release/manifest-linux-x64.json"
           # Packing the same candidate again gives the same bytes.
           bash scripts/package.sh "$work/verified" '["linux-x64"]' cef-rs "$work/again" 1700000000
           cmp "$work/release/$package.tar.gz" "$work/again/$package.tar.gz"
+          cmp "$work/release/$package.spdx.json" "$work/again/$package.spdx.json"

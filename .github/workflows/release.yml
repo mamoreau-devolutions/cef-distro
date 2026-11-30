@@ -149,7 +149,7 @@ jobs:
           {
             echo "CEF \`$version\` with this repository's patches, built by run(s) $links; published from \`$GITHUB_SHA\`."
             echo
-            echo "Targets: $(echo "$TARGETS" | jq -r 'join(", ")'). Each \`cef-$upstream-<target>.tar.gz\` is a ready \`CEF_PATH\` for cef-rs: extract it and point \`CEF_PATH\` at the \`cef-$upstream-<target>\` directory. Each \`manifest-<target>.json\` records the repository commit, pins, patch blobs, the source distribution's SHA-256 and the package's."
+            echo "Targets: $(echo "$TARGETS" | jq -r 'join(", ")'). Each \`cef-$upstream-<target>.tar.gz\` is a ready \`CEF_PATH\` for cef-rs: extract it and point \`CEF_PATH\` at the \`cef-$upstream-<target>\` directory. Each \`manifest-<target>.json\` records the repository commit, pins, patch blobs, the source distribution's SHA-256 and the package's. Each \`cef-$upstream-<target>.spdx.json\` is the package's SPDX 2.3 SBOM: CEF, Chromium and every third-party package the CEF library's GN target depends on, with versions, licenses and CPEs where Chromium's metadata records them."
             echo
             echo "Each package is the pinned cef-rs exporter's import of the unmodified CEF \`--minimal\` distribution produced by \`make_distrib.py\`; CI verified the patch blobs, the pinned upstream checkouts, and the 14 patched exports in libcef, and checked each package's library architecture and essential files."
             echo "Native CI loaded each library and checked the disabled-clipboard getters without initializing CEF. This is not a substitute for the IronRDP native tests."

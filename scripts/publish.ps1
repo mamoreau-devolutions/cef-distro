@@ -31,6 +31,7 @@ foreach ($target in $selectedTargets) {
     }
     Copy-Item -LiteralPath $verified.Archive -Destination (Join-Path $Output $verified.Manifest.archive)
     Copy-Item -LiteralPath $verified.ManifestPath -Destination (Join-Path $Output "manifest-$target.json")
+    Copy-Item -LiteralPath $verified.Sbom -Destination (Join-Path $Output "sbom-$target.spdx.json")
     $sums.Add("$($verified.Manifest.sha256)  $($verified.Manifest.archive)")
     Write-Host "$target`: $($verified.Manifest.archive) from $directory (commit $($verified.Manifest.repository_commit))"
 }

@@ -3,9 +3,12 @@
 # CEF --minimal archive is imported with the pinned cef-rs exporter, and the
 # resulting CEF_PATH directory (Release and Resources flattened, archive.json
 # written) is checked and packed as cef-<upstream version>-<target>.tar.gz.
+# The candidate's SPDX SBOM is published beside it as
+# cef-<upstream version>-<target>.spdx.json, naming the package and its SHA-256.
 #
 # Usage: package.sh <verified> <targets json> <cef-rs checkout> <output> <epoch>
-#   verified: publish.ps1 output (candidate archives and manifest-<target>.json)
+#   verified: publish.ps1 output (candidate archives, manifest-<target>.json
+#             and sbom-<target>.spdx.json)
 #   epoch:    file modification time stored in the packages, for reproducibility
 set -euo pipefail
 if [ $# -ne 5 ]; then
@@ -62,10 +65,19 @@ for target in $(echo "$targets" | jq -r '.[]'); do
   tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
     -C "$work" -cf - "$name" | gzip -9n > "$output/$name.tar.gz"
   sha256=$(sha256sum "$output/$name.tar.gz" | cut -d' ' -f1)
+  # The SBOM describes the package, so it records the package file and checksum.
+  jq --arg file "$name.tar.gz" --arg sha256 "$sha256" \
+    '.documentDescribes[0] as $id | .packages |= map(if .SPDXID == $id
+      then . + {packageFileName: $file, checksums: [{algorithm: "SHA256", checksumValue: $sha256}]}
+      else . end)' "$verified/sbom-$target.spdx.json" > "$output/$name.spdx.json"
+  sbom_sha256=$(sha256sum "$output/$name.spdx.json" | cut -d' ' -f1)
   jq --arg name "$name.tar.gz" --arg sha256 "$sha256" --arg exporter "$exporter" \
-    '. + {package: {name: $name, sha256: $sha256, cef_rs_commit: $exporter}}' \
+    --arg sbom "$name.spdx.json" --arg sbom_sha256 "$sbom_sha256" \
+    '. + {package: {name: $name, sha256: $sha256, cef_rs_commit: $exporter,
+      sbom: $sbom, sbom_sha256: $sbom_sha256}}' \
     "$manifest" > "$output/manifest-$target.json"
   echo "$sha256  $name.tar.gz" >> "$output/SHA256SUMS"
+  echo "$sbom_sha256  $name.spdx.json" >> "$output/SHA256SUMS"
   echo "$target: $name.tar.gz ($(du -h "$output/$name.tar.gz" | cut -f1)) from $(basename "$archive")"
   rm -rf -- "$dir"
 done

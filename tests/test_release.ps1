@@ -38,8 +38,10 @@ try {
     [IO.File]::WriteAllText($library, 'lib')
     & tar -cjf $archive -C $tree $root
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create fixture archive' }
+    $sbom = Join-Path $temp 'sbom.spdx.json'
+    [IO.File]::WriteAllText($sbom, '{"spdxVersion": "SPDX-2.3", "packages": [{"SPDXID": "a"}, {"SPDXID": "b"}]}')
     $output = Join-Path $temp 'output'
-    & $release -Build $build -Output $output -Platform linux -Arch x64 -Revision ('a' * 40)
+    & $release -Build $build -Output $output -Platform linux -Arch x64 -Revision ('a' * 40) -Sbom $sbom
     $manifest = Get-Content -Raw -Encoding utf8 (Join-Path $output 'manifest.json') | ConvertFrom-Json -AsHashtable
     $checksum = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
     if ($manifest.sha256 -cne $checksum -or $manifest.repository_commit -cne ('a' * 40) -or
@@ -48,16 +50,26 @@ try {
         (Get-FileHash -Algorithm SHA256 (Join-Path $output $name)).Hash.ToLowerInvariant() -cne $checksum) {
         throw 'Candidate archive, checksum or manifest differs from input'
     }
+    if ($manifest.sbom -cne 'sbom.spdx.json' -or
+        (Get-FileHash -Algorithm SHA256 (Join-Path $output 'sbom.spdx.json')).Hash.ToLowerInvariant() -cne $manifest.sbom_sha256 -or
+        $manifest.sbom_sha256 -cne (Get-FileHash -Algorithm SHA256 $sbom).Hash.ToLowerInvariant()) {
+        throw 'Candidate SBOM differs from input or manifest'
+    }
+    $notSbom = Join-Path $temp 'not-sbom.json'
+    [IO.File]::WriteAllText($notSbom, '{"spdxVersion": "SPDX-2.2", "packages": []}')
+    Assert-Fails {
+        & $release -Build $build -Output (Join-Path $temp 'bad-sbom') -Platform linux -Arch x64 -Revision ('a' * 40) -Sbom $notSbom
+    } 'Not an SPDX 2.3 SBOM'
     $global:CefTestMissingExports = $true
     Assert-Fails {
-        & $release -Build $build -Output (Join-Path $temp 'missing') -Platform linux -Arch x64 -Revision ('a' * 40)
+        & $release -Build $build -Output (Join-Path $temp 'missing') -Platform linux -Arch x64 -Revision ('a' * 40) -Sbom $sbom
     } 'Missing patched exports'
     New-Item -ItemType Directory -Force -Path (Join-Path $tree 'other' 'Release') | Out-Null
     [IO.File]::WriteAllText((Join-Path $tree 'other' 'Release' 'libcef.so'), 'lib')
     & tar -cjf $archive -C $tree 'other'
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create bad fixture archive' }
     Assert-Fails {
-        & $release -Build $build -Output (Join-Path $temp 'unsafe') -Platform linux -Arch x64 -Revision ('a' * 40)
+        & $release -Build $build -Output (Join-Path $temp 'unsafe') -Platform linux -Arch x64 -Revision ('a' * 40) -Sbom $sbom
     } 'unexpected top-level directory'
     Write-Host 'PowerShell candidate preparation checks passed.'
 } finally {

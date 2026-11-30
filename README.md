@@ -97,10 +97,11 @@ into `build-target.yml` (regenerate with `pwsh scripts/stages.ps1`):
    failed stages in a row stop the target. A retried target's job still shows
    the failed stage, so the release job runs unless the run was cancelled and
    publishes only when every target has a candidate.
-4. **The finishing** stage runs `make_distrib.py --minimal`, then
-   `scripts/release.ps1` checks the standard archive name and top-level
-   directory, and verifies the 14 patched exports in `libcef`. The candidate
-   archive, `SHA256SUMS` and `manifest.json` are uploaded. It then saves the
+4. **The finishing** stage runs `make_distrib.py --minimal`, writes the
+   build's SBOM (see [SBOM](#sbom)), then `scripts/release.ps1` checks the
+   standard archive name and top-level directory, and verifies the 14 patched
+   exports in `libcef`. The candidate archive, `SHA256SUMS`, `manifest.json`
+   and `sbom.spdx.json` are uploaded. It then saves the
    finished tree as a `seed-<target>` artifact (kept 30 days) for the next
    build, unless the job has too little time left: 40 minutes past the
    deadline on Linux and Windows, and 2h25m into the job on macOS, where
@@ -166,8 +167,9 @@ The directory must not already exist; it is never cleaned or reused.
 
 Each release contains, per target, `cef-<upstream version>-<target>.tar.gz`,
 `manifest-<target>.json` (upstream pins, repository commit, patch identities,
-the SHA-256 of the CEF distribution it came from and of the package) and a
-combined `SHA256SUMS`.
+the SHA-256 of the CEF distribution it came from and of the package), the
+package's SBOM `cef-<upstream version>-<target>.spdx.json` and a combined
+`SHA256SUMS`.
 
 Each package is a ready cef-rs `CEF_PATH`: the unmodified CEF `--minimal`
 distribution as imported by `export-cef-dir` from pinned
@@ -193,6 +195,26 @@ the release URL in its build script; either way:
   fork must preserve or recreate the framework layout and sandbox/bootstrap
   resources.
 - Upgrade cef-rs and these pins together.
+
+## SBOM
+
+Every build writes an [SPDX 2.3](https://spdx.github.io/spdx-spec/v2.3/) SBOM
+with `scripts/sbom.ps1`. It uses Chromium's own `tools/licenses/licenses.py`,
+the tool behind `about:credits` and Chromium's SPDX license files, to find the
+third-party directories the shipped GN target depends on (`//cef:libcef`, or
+`//cef:cef_framework` on macOS) and to read their `README.chromium` metadata.
+`scripts/sbom.py` then writes one package per dependency with its version (or
+revision), URL, declared license (comma-separated licenses in
+`README.chromium` all apply, so they are joined with `AND`; names outside the
+SPDX list become a `LicenseRef` carrying the license file text), CPE and, for
+Rust crates, a `pkg:cargo` purl. The document describes the release package
+(its file name and SHA-256 are filled in when it is packed), which contains
+CEF, Chromium (with the `cpe:2.3:a:google:chrome` CPE that Chromium
+advisories use) and the third-party packages; this repository's patches are
+recorded as applied to CEF and Chromium. The scan follows build-time
+dependencies too, so it lists some tools that are only used to build the
+library. **Probe SBOM** (`probe-sbom.yml`) writes the SBOM of a saved tree
+without building.
 
 ## Updates
 

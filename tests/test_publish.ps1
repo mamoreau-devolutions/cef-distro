@@ -10,10 +10,13 @@ function New-TestCandidate([string]$Source, [string]$Target) {
     $archive = Join-Path $directory "cef_binary_${Target}_minimal.tar.bz2"
     [System.IO.File]::WriteAllText($archive, $Target)
     $platform, $arch = $Target.Split('-')
+    $sbom = Join-Path $directory 'sbom.spdx.json'
+    [System.IO.File]::WriteAllText($sbom, "{`"name`": `"$Target`"}")
     $manifest = @{
         platform = $platform; architecture = $arch; archive = [System.IO.Path]::GetFileName($archive)
         sha256 = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
         pins = $CefPins; patch_git_blobs = $CefPatchBlobs; repository_commit = 'a' * 40
+        sbom = 'sbom.spdx.json'; sbom_sha256 = (Get-FileHash -Algorithm SHA256 $sbom).Hash.ToLowerInvariant()
     }
     $manifest | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 (Join-Path $directory 'manifest.json')
     return $archive
@@ -56,6 +59,15 @@ try {
     if ($sums.Count -ne 2 -or $sums[0] -cne "$((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($archive))") {
         throw 'Incorrect assembled checksums'
     }
+    if ((Get-Content -Raw (Join-Path $root 'out' 'sbom-windows-x64.spdx.json')) -cne '{"name": "windows-x64"}') {
+        throw 'SBOM not assembled'
+    }
+    $sbomPath = Join-Path $first 'candidate-linux-x64' 'sbom.spdx.json'
+    [System.IO.File]::WriteAllText($sbomPath, 'tampered')
+    Assert-Fails {
+        & $publish -Source @($first) -Targets '["linux-x64"]' -Output (Join-Path $root 'bad-sbom')
+    } 'checksum does not match manifest'
+    [System.IO.File]::WriteAllText($sbomPath, '{"name": "linux-x64"}')
     Assert-Fails {
         & $publish -Source @($first) -Targets '["linux-x64"]' -SmokeProofs (Join-Path $root 'missing') -Output (Join-Path $root 'missing-proof')
     } 'Cannot find path'

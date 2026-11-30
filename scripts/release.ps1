@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][ValidateSet('linux', 'macos', 'windows')][string]$Platform,
     [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch,
-    [Parameter(Mandatory)][string]$Revision
+    [Parameter(Mandatory)][string]$Revision,
+    # The build's SPDX SBOM (scripts/sbom.ps1), kept beside the archive.
+    [Parameter(Mandatory)][string]$Sbom
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +79,10 @@ function Get-PeExports([string]$Path) {
 }
 
 Assert-PatchIdentity
+$sbomDocument = Get-Content -Raw -Encoding utf8 -LiteralPath $Sbom | ConvertFrom-Json
+if ($sbomDocument.spdxVersion -cne 'SPDX-2.3' -or @($sbomDocument.packages).Count -lt 2) {
+    throw "Not an SPDX 2.3 SBOM with packages: $Sbom"
+}
 if ($Revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full repository commit SHA' }
 $suffixes = @{
     'linux-x64' = 'linux64'; 'linux-arm64' = 'linuxarm64'
@@ -153,6 +159,8 @@ $target = Join-Path $Output $name
 Copy-Item -LiteralPath $archive -Destination $target
 $checksum = (Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path (Resolve-Path $Output).ProviderPath 'SHA256SUMS'), "$checksum  $name`n", [Text.UTF8Encoding]::new($false))
+$sbomTarget = Join-Path $Output 'sbom.spdx.json'
+Copy-Item -LiteralPath $Sbom -Destination $sbomTarget
 $patchHashes = [ordered]@{}
 foreach ($patch in $CefPatchBlobs.Keys) {
     $patchHashes[$patch] = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $CefRoot 'patches' $patch)).Hash.ToLowerInvariant()
@@ -162,6 +170,7 @@ $manifest = [ordered]@{
     platform = $Platform; architecture = $Arch; archive = $name
     sha256 = $checksum; pins = $CefPins; patch_git_blobs = $CefPatchBlobs
     patch_sha256 = $patchHashes; verified_exports = $exports
+    sbom = 'sbom.spdx.json'; sbom_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $sbomTarget).Hash.ToLowerInvariant()
 }
 $manifest | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 -LiteralPath (Join-Path $Output 'manifest.json')
 Write-Host "Prepared ${target}: $checksum"
