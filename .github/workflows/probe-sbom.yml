@@ -1,0 +1,107 @@
+name: Probe SBOM
+# Restores a tree saved by a build and writes its SBOM with scripts/sbom.ps1,
+# as a finished build stage does. Nothing is built.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target of the saved tree
+        required: true
+        type: choice
+        options: [linux-x64, linux-arm64, windows-x64, windows-arm64, macos-x64, macos-arm64]
+      run:
+        description: Build run that saved the tree
+        required: true
+        type: string
+      artifact:
+        description: Exact tree artifact name, such as seed-linux-x64 or tree-macos-x64-1
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ${{ fromJSON('{"linux-x64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04","windows-x64":"windows-2025","windows-arm64":"windows-2025","macos-x64":"macos-26","macos-arm64":"macos-26"}')[inputs.target] }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Record paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The same absolute tree path as the build stages.
+          case "$RUNNER_OS" in
+            Linux) tree=/home/runner/cefb; parts=/mnt/cef-parts ;;
+            macOS) tree=/Users/runner/cefb; parts=/Users/runner/cef-parts ;;
+            Windows) tree=D:/cefb; parts=D:/cef-parts ;;
+          esac
+          echo "CEF_TREE=$tree" >> "$GITHUB_ENV"
+          echo "CEF_PARTS=$parts" >> "$GITHUB_ENV"
+
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift \
+            /usr/local/lib/node_modules /opt/google
+          sudo mkdir -p /mnt/cef-parts
+          sudo chown "$(id -u):$(id -g)" /mnt/cef-parts
+
+      - name: Select Xcode (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcode=$(ls -d /Applications/Xcode_26.*.app | sort -V | tail -1)
+          sudo xcode-select --switch "$(cd -P "$xcode" && pwd)"
+
+      - name: Prepare Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath 'D:\' -ErrorAction SilentlyContinue
+          ./scripts/windows-sdk.ps1
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Download saved tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ env.CEF_PARTS }}/in
+
+      - name: Restore saved tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          pwsh -NoProfile -File scripts/tree.ps1 -Mode unpack -Parts "$CEF_PARTS/in" -Directory "$CEF_TREE"
+          rm -rf "$CEF_PARTS/in"
+
+      - name: Write SBOM
+        shell: pwsh
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP 'sbom'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          & ./scripts/sbom.ps1 -Directory $env:CEF_TREE -Target $env:TARGET -Revision $env:GITHUB_SHA `
+            -Repository $env:GITHUB_REPOSITORY -Output (Join-Path $output "sbom-$env:TARGET.spdx.json")
+          Write-Host ('Write SBOM: {0:N1} min' -f $watch.Elapsed.TotalMinutes)
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ inputs.target }}
+          path: ${{ runner.temp }}/sbom/*
+          retention-days: 14
