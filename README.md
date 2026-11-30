@@ -55,9 +55,10 @@ Dispatch **Build patched CEF** (`build.yml`) on `master`. Inputs:
   deferred, not removed; leave this unset to build macOS again.
 - `publish`: create one release when every requested target succeeds.
 - `stage-minutes`: build time per stage (default 280; lower only to test
-  resumption). macOS stages build at most 165 minutes, because hosted macOS
-  runners start failing file I/O and crashing from about 3h15m into a job,
-  well inside the six-hour job limit; such a stage ends by about three hours.
+  resumption). macOS stages build at most 150 minutes, because hosted macOS
+  runners start failing file I/O and crashing from about three hours into a
+  job (as early as 2h58m), well inside the six-hour job limit; such a stage
+  ends by about 2h45m.
 - `resume-run`: an earlier run ID; a target whose run has saved no tree yet
   restores that run's newest saved tree instead of syncing (use after a run
   ends without a candidate). A finished build whose distribution step fails
@@ -102,8 +103,9 @@ into `build-target.yml` (regenerate with `pwsh scripts/stages.ps1`):
    archive, `SHA256SUMS` and `manifest.json` are uploaded. It then saves the
    finished tree as a `seed-<target>` artifact (kept 30 days) for the next
    build, unless the job has too little time left: 40 minutes past the
-   deadline on Linux and Windows, and 2h40m into the job on macOS, where packing the tree takes about 22 minutes and file I/O fails after
-   about 3h15m. A runner lost while saving the seed does not cost the build:
+   deadline on Linux and Windows, and 2h25m into the job on macOS, where
+   packing the tree takes about 22 minutes and file I/O fails from about
+   three hours. A runner lost while saving the seed does not cost the build:
    the retry stage finds the candidate already uploaded and stops there.
 5. **Incremental builds**: when a stage would otherwise sync from scratch and
    a seed exists, it restores the newest seed instead and moves it to the pins in place with `scripts/update.ps1`,
